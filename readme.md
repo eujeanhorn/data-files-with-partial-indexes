@@ -53,6 +53,16 @@ O menu principal tem duas tabelas: **Produtos** e **Sessões dos usuários**. Ca
 | 5 - Inserir registro | Insere um novo registro mantendo a ordem da chave |
 | 6 - Remover registro | Marca o registro como removido (remoção lógica) |
 
+O menu de **Produtos** tem ainda as opções do índice em memória:
+
+| Opção | O que faz |
+|---|---|
+| 7 - Criar índice em memória (árvore B+) | Cria (ou recria) a árvore B+ e mostra o tempo de criação, a ordem e a altura |
+| 8 - Pesquisa usando índice em memória (árvore B+) | Busca a posição na árvore e lê o registro no arquivo |
+| 9 - Comparar consultas (índice parcial x árvore B+) | Executa 4 ou 5 consultas pelos três métodos e mostra uma tabela com os tempos médios |
+
+As pesquisas, inclusões e remoções de produtos mostram o tempo que levaram. Com a árvore criada, a inclusão e a remoção também mostram o tempo de modificar a árvore e o tempo de recriá-la do zero.
+
 Na importação:
 
 - **Produtos**: cada produto aparece em vários eventos; fica só a primeira ocorrência, e os produtos são ordenados por `product_id`.
@@ -92,9 +102,22 @@ O índice guarda a chave e a posição de **um a cada N registros** da área pri
 
 Como inserções não alteram a área principal, o índice só é reconstruído quando o tamanho dela muda (por exemplo, após uma nova importação).
 
+### Índice em memória: árvore B+ (produtos)
+
+Índice sobre a chave de ordenação (`product_id`), mantido só em memória:
+
+- **Nodos internos** guardam apenas chaves separadoras e ponteiros para os filhos.
+- **Folhas** guardam os pares (chave, posição do registro no `.bin`) e são encadeadas entre si.
+- **Ordem**: definida pelo tamanho do bloco/página (4096 bytes), para que um nodo caiba em um bloco. Com chave de 4 bytes e ponteiros/posições de 8 bytes: `n * 4 + (n + 1) * 8 <= 4096`, ou seja, **340 chaves por nodo** (mínimo de 170, exceto na raiz). A folha dá a mesma conta: 340 pares de 12 bytes mais o ponteiro para a próxima folha.
+- **Criação**: o arquivo de dados é percorrido na ordem da chave e cada (chave, posição) é inserido na árvore.
+- **Inclusão**: insere a chave na folha; se a folha passar de 340 chaves, ela é dividida e a primeira chave da metade direita sobe para o pai (divisões podem subir até a raiz).
+- **Remoção**: remove a chave da folha; se o nodo ficar abaixo do mínimo, pega uma chave emprestada de um irmão ou se funde com ele.
+
 ## Estrutura do projeto
 
 - `TableReaders/` — classe base `TableReader` com toda a lógica de leitura, gravação, busca e índice.
 - `Products/` e `UserSessions/` — modelo, serialização, menu e formulários de cada tabela.
+- `MemoryIndexes/` — árvore B+ (`BPlusTree`) e o índice em memória sobre uma tabela (`TreeIndex`).
+- `Timing/` — medição dos tempos de execução.
 - `Imports/` — leitura do CSV de eventos.
 - `Menus/`, `Forms/`, `TeableViewers/`, `Consoles/` — utilitários da interface de console.

@@ -61,6 +61,28 @@ public abstract class TableReader<TRecord, TKey> : IDisposable where TRecord : c
             yield return new(currentPage);
     }
 
+    public int KeySizeInBytes => KeySize;
+
+    // Chave e posição de todos os registros não removidos, na ordem da chave.
+    public IEnumerable<(TKey Key, long Position)> GetAllKeysWithPositions()
+        => EnumerateFrom(0, GetMainRecordsCount())
+            .Where(r => !FlagsHelper.RecordIsDeleted(r.Record))
+            .Select(r => (r.Record.Key, r.Position));
+
+    // Lê o registro em uma posição conhecida do arquivo (ex.: obtida por um índice em memória).
+    public TRecord? TryGetRecordAt(long position)
+    {
+        if (position < 0 || position > _fileStream.Length - RecordSize)
+            return null;
+
+        var record = PositionAndGetRecord(position);
+        return FlagsHelper.RecordIsDeleted(record) ? null : record;
+    }
+
+    // Carrega (ou cria) o índice parcial, para que a primeira pesquisa não inclua esse custo.
+    public void LoadPartialIndex()
+        => LoadIndex(GetMainRecordsCount());
+
     public TRecord? TryGetRecord(TKey key)
         => TryFindRecord(key)?.Record;
 
@@ -94,7 +116,8 @@ public abstract class TableReader<TRecord, TKey> : IDisposable where TRecord : c
         return EnumerateFrom((mainRecordsCount - 1) * RecordSize, mainRecordsCount).Last().Record;
     }
 
-    public void Insert(TRecord record)
+    // Retorna a posição do novo registro e os registros que mudaram de posição no arquivo.
+    public InsertResult<TKey> Insert(TRecord record)
     {
         var mainRecordsCount = GetMainRecordsCount();
         var newPosition = GetRecordsCount() * RecordSize;
@@ -103,17 +126,14 @@ public abstract class TableReader<TRecord, TKey> : IDisposable where TRecord : c
         {
             WriteRecord(newPosition, record, flags: 0, EndOfTableContinuation);
             _fileStream.Flush();
-            return;
+            return new(newPosition, []);
         }
 
         MarkLastMainRecordAsEnd(mainRecordsCount);
 
         var previousIndex = FindLastMainRecord(mainRecordsCount, k => k.CompareTo(record.Key) <= 0);
         if (previousIndex < 0)
-        {
-            InsertBeforeFirst(record, newPosition, mainRecordsCount);
-            return;
-        }
+            return InsertBeforeFirst(record, newPosition, mainRecordsCount);
 
         // Segue a cadeia de extensão do registro anterior até o último registro com chave menor ou igual à nova.
         var mainAreaEnd = mainRecordsCount * RecordSize;
@@ -136,6 +156,7 @@ public abstract class TableReader<TRecord, TKey> : IDisposable where TRecord : c
         WriteRecord(newPosition, record, FlagsHelper.SetAsExtension(0), nextPosition ?? EndOfTableContinuation);
         WriteContinuation(previousPosition, newPosition);
         _fileStream.Flush();
+        return new(newPosition, []);
     }
 
     public bool TryDelete(TKey key)
@@ -301,7 +322,7 @@ public abstract class TableReader<TRecord, TKey> : IDisposable where TRecord : c
 
     // Não há registro anterior para apontar ao novo: o primeiro registro é movido para o final do arquivo
     // e o novo ocupa a posição 0, apontando para ele. A área principal continua ordenada.
-    private void InsertBeforeFirst(TRecord record, long newPosition, long mainRecordsCount)
+    private InsertResult<TKey> InsertBeforeFirst(TRecord record, long newPosition, long mainRecordsCount)
     {
         var first = PositionAndGetRecord(0);
         var firstNextPosition = GetNextPosition(first, 0, mainRecordsCount);
@@ -312,6 +333,9 @@ public abstract class TableReader<TRecord, TKey> : IDisposable where TRecord : c
 
         WriteRecord(0, record, flags: 0, newPosition);
         _fileStream.Flush();
+
+        // O antigo primeiro registro foi movido para o final do arquivo.
+        return new(0, [(first.Key, newPosition)]);
     }
 
     private void WriteRecord(long position, TRecord record, byte flags, long continuation)
@@ -421,3 +445,5 @@ public abstract class TableReader<TRecord, TKey> : IDisposable where TRecord : c
 
     private sealed record IndexEntry(TKey Key, long Position);
 }
+
+public sealed record InsertResult<TKey>(long Position, IReadOnlyList<(TKey Key, long NewPosition)> MovedRecords);
