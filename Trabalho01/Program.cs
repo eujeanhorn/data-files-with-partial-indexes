@@ -11,11 +11,14 @@ public static class Program
 {
     public static void Main()
     {
-        using var productsTableReader = new ProductsTableReader("C:\\caminho\\products.bin");
-        using var userSessionTableReader = new UserSessionsTableReader("C:\\caminho\\user_sessions.bin");
+        const string productsFilePath = "data\\products.bin";
+        const string userSessionsFilePath = "data\\user_sessions.bin";
 
-        var productsMenu = ProductsMenu.Create(productsTableReader);
-        var userSessionsMenu = UserSessionsMenu.Create(userSessionTableReader);
+        using var productsTableReader = new ProductsTableReader(productsFilePath);
+        using var userSessionTableReader = new UserSessionsTableReader(userSessionsFilePath);
+
+        var productsMenu = ProductsMenu.Create(productsTableReader, productsFilePath);
+        var userSessionsMenu = UserSessionsMenu.Create(userSessionTableReader, userSessionsFilePath);
 
         new Menu("Menu principal")
             .AddOption(1, "Produtos", () =>
