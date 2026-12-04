@@ -1,9 +1,12 @@
-﻿using ECommerceDatabase.Consoles;
+﻿using ECommerceDatabase.Benchmarks;
+using ECommerceDatabase.Consoles;
 using ECommerceDatabase.Forms;
 using ECommerceDatabase.Forms.Fields.Implementations;
 using ECommerceDatabase.Imports;
+using ECommerceDatabase.Indexes;
 using ECommerceDatabase.Menus;
 using ECommerceDatabase.Products.Domain;
+using ECommerceDatabase.Products.Indexes;
 using ECommerceDatabase.Products.Models;
 using ECommerceDatabase.Products.TableReaders;
 using ECommerceDatabase.TeableViewers;
@@ -12,17 +15,29 @@ namespace ECommerceDatabase.Products.Menus;
 
 public static class ProductsMenu
 {
-    public static Menu Create(ProductsTableReader productsTableReader)
+    public static Menu Create(ProductsTableReader productsTableReader, string dataFilePath)
     {
         var productForm = BuildProductForm();
         var productSearchForm = BuildProductSearchForm();
         var importForm = BuildImportForm();
 
+        // Índices hash em memória (): ficam em dia quando registros são inseridos/removidos por este menu.
+        var hashColumns = ProductsHashIndexes.Create(productsTableReader);
+        var hashMenu = HashIndexMenu.Create("Índices hash em memória (Produtos)", hashColumns, ProductsHashIndexes.Describe);
+        var benchmark = new IndexBenchmark<Product, int>(
+            "Produtos",
+            "produtos",
+            dataFilePath,
+            productsTableReader,
+            path => new ProductsTableReader(path),
+            ProductsHashIndexes.Create,
+            ProductsHashIndexes.CreateNewProduct);
+
         return new Menu("Produtos", '-')
             .AddOption(1, "Inserir dados iniciais", () =>
             {
                 var importData = importForm.Run();
-                return new(CreateInitialData(importData.FilePath, productsTableReader));
+                return new(CreateInitialData(importData.FilePath, productsTableReader, hashColumns));
             })
             .AddOption(2, "Mostrar dados", () =>
             {
@@ -44,20 +59,35 @@ public static class ProductsMenu
             .AddOption(5, "Inserir registro", () =>
             {
                 var productData = productForm.Run();
-                var createdProduct = SaveNewProduct(productData, productsTableReader);
+                var createdProduct = SaveNewProduct(productData, productsTableReader, hashColumns);
                 return new($"Produto criado com ID {createdProduct.ID}.");
             })
             .AddOption(6, "Remover registro", () =>
             {
                 var searchData = productSearchForm.Run();
-                return productsTableReader.TryDelete(searchData.ProductID)
-                    ? new("Produto removido.")
-                    : new("Produto não encontrado.");
+                var removed = productsTableReader.TryDeleteReturningLocation(searchData.ProductID);
+                if (removed == null)
+                    return new("Produto não encontrado.");
+
+                foreach (var column in hashColumns)
+                    column.NotifyDeleted(removed.Value);
+
+                return new("Produto removido.");
+            })
+            .AddOption(7, "Índices hash em memória ()", () =>
+            {
+                hashMenu.Run();
+                return new(null);
+            })
+            .AddOption(8, "Experimentos de desempenho dos índices ()", () =>
+            {
+                benchmark.RunInteractive();
+                return new(null);
             })
             .AddOption(0, "Voltar", null);
     }
 
-    private static string? CreateInitialData(string csvFilePath, ProductsTableReader productsTableReader)
+    private static string? CreateInitialData(string csvFilePath, ProductsTableReader productsTableReader, IReadOnlyList<IColumnHashIndex<Product>> hashColumns)
     {
         if (string.IsNullOrEmpty(csvFilePath))
             return null;
@@ -76,15 +106,24 @@ public static class ProductsMenu
             products.TryAdd(line.ProductID, new Product(line.ProductID, line.CategoryID, line.CategoryCode, line.Brand, line.Price, 0, 0));
 
         var count = productsTableReader.ReplaceAll(products.Values.OrderBy(p => p.ID));
+
+        // O arquivo foi substituído: as posições guardadas nos índices hash não valem mais.
+        foreach (var column in hashColumns)
+            column.Invalidate();
+
         return $"{count} produtos importados.";
     }
 
-    private static Product SaveNewProduct(ProductFormData productData, ProductsTableReader productsTableReader)
+    private static Product SaveNewProduct(ProductFormData productData, ProductsTableReader productsTableReader, IReadOnlyList<IColumnHashIndex<Product>> hashColumns)
     {
         var id = (productsTableReader.GetLast()?.ID ?? 0) + 1;
         var product = new Product(id, productData.CategoryID, productData.CategoryCode, productData.Brand, productData.Price, 0, 0);
 
-        productsTableReader.Insert(product);
+        var insertResult = productsTableReader.Insert(product);
+
+        foreach (var column in hashColumns)
+            column.NotifyInserted(product, insertResult);
+
         return product;
     }
 

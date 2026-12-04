@@ -52,6 +52,8 @@ O menu principal tem duas tabelas: **Produtos** e **Sessões dos usuários**. Ca
 | 4 - Pesquisa usando índice parcial | Busca binária no `.idx` e leitura sequencial a partir dali |
 | 5 - Inserir registro | Insere um novo registro mantendo a ordem da chave |
 | 6 - Remover registro | Marca o registro como removido (remoção lógica) |
+| 7 - Índices hash em memória (Trabalho II) | Cria e pesquisa índices hash sobre colunas que não são a chave |
+| 8 - Experimentos de desempenho dos índices (Trabalho II) | Roda as medições de tempo e gera um relatório em Markdown |
 
 Na importação:
 
@@ -98,3 +100,31 @@ Como inserções não alteram a área principal, o índice só é reconstruído 
 - `Products/` e `UserSessions/` — modelo, serialização, menu e formulários de cada tabela.
 - `Imports/` — leitura do CSV de eventos.
 - `Menus/`, `Forms/`, `TeableViewers/`, `Consoles/` — utilitários da interface de console.
+
+## Trabalho II: índices em memória
+
+### Índice hash (`Indexes/`)
+
+Índice em memória por **tabela hash** sobre uma coluna que **não é a chave de ordenação** (portanto com valores repetidos). Ele mapeia *valor da coluna → posições dos registros no arquivo de dados*.
+
+| Tabela | Colunas que podem ganhar índice hash |
+|---|---|
+| Produtos (chave `product_id`) | Marca, ID da categoria, Código da categoria |
+| Sessões (chave `user_session`) | ID do usuário, ID do produto |
+
+**Resolução de colisões: encadeamento separado.** Cada posição do vetor de buckets guarda o início de uma lista encadeada de entradas; valores distintos que caem no mesmo bucket ficam nessa lista. Cada entrada, por sua vez, guarda a lista das posições dos registros com aquele valor. As listas são encadeadas por índices em vetores (sem um objeto por registro). Quando o fator de carga (valores distintos / buckets) passa de 0,75, o vetor de buckets dobra e as entradas são redistribuídas.
+
+**Função de hash:** FNV-1a para texto e finalizador do MurmurHash3 para inteiros, ambos terminando com mistura de bits, porque o bucket é escolhido pelos bits de baixa ordem (tamanho potência de 2).
+
+**Manutenção:** inserir e remover registros pelo menu atualiza os índices já criados (modificação incremental). Uma inserção que vira o primeiro registro da tabela move o antigo primeiro para o fim do arquivo, e o índice corrige a posição dele. Reimportar os dados iniciais invalida os índices (é preciso recriá-los).
+
+### Experimentos (`Benchmarks/`)
+
+A opção 8 de cada tabela pede a coluna do índice hash e gera o relatório `resultados_<tabela>_<data>.md` ao lado do arquivo de dados, com:
+
+1. **Tempo de criação** do índice parcial (arquivo `.idx`) e do índice hash.
+2. **Consultas pela chave de ordenação:** busca binária direta x índice parcial (5 chaves sorteadas, média de 20 execuções).
+3. **Consultas pela coluna do hash:** busca exaustiva no arquivo x índice hash (5 valores sorteados).
+4. **Inclusão e remoção** de 100 registros: modificar o índice hash x recriá-lo, com verificação de consistência.
+
+As consultas usam semente fixa (as mesmas a cada execução). Inclusões e remoções são feitas numa **cópia temporária** do arquivo, então os dados originais não são alterados.
