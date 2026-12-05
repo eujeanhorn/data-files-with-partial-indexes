@@ -14,6 +14,10 @@ public static class Program
         const string productsFilePath = "data\\products.bin";
         const string userSessionsFilePath = "data\\user_sessions.bin";
 
+        // Os arquivos .bin são criados se não existirem, mas a pasta precisa existir.
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(productsFilePath))!);
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(userSessionsFilePath))!);
+
         using var productsTableReader = new ProductsTableReader(productsFilePath);
         using var userSessionTableReader = new UserSessionsTableReader(userSessionsFilePath);
 

@@ -61,6 +61,24 @@ public abstract class TableReader<TRecord, TKey> : IDisposable where TRecord : c
             yield return new(currentPage);
     }
 
+    public int KeySizeInBytes => KeySize;
+
+    // Chave e posição de todos os registros não removidos, na ordem da chave.
+    public IEnumerable<(TKey Key, long Position)> GetAllKeysWithPositions()
+        => EnumerateFrom(0, GetMainRecordsCount())
+            .Where(r => !FlagsHelper.RecordIsDeleted(r.Record))
+            .Select(r => (r.Record.Key, r.Position));
+
+    // Lê o registro em uma posição conhecida do arquivo (ex.: obtida por um índice em memória).
+    public TRecord? TryGetRecordAt(long position)
+    {
+        if (position < 0 || position > _fileStream.Length - RecordSize)
+            return null;
+
+        var record = PositionAndGetRecord(position);
+        return FlagsHelper.RecordIsDeleted(record) ? null : record;
+    }
+
     public TRecord? TryGetRecord(TKey key)
         => TryFindRecord(key)?.Record;
 

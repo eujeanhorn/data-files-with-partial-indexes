@@ -13,18 +13,18 @@ Programa de console em C# que guarda dados de um e-commerce (produtos e sessões
 
 ## Configuração
 
-Os caminhos dos arquivos de dados estão fixos em [Program.cs](Trabalho01/Program.cs). Antes de rodar, troque-os por caminhos válidos na sua máquina:
+Os caminhos dos arquivos de dados estão fixos em [Program.cs](Trabalho01/Program.cs) e são relativos à pasta de onde o programa é executado:
 
 ```csharp
-using var productsTableReader = new ProductsTableReader("C:\\caminho\\products.bin");
-using var userSessionTableReader = new UserSessionsTableReader("C:\\caminho\\user_sessions.bin");
+const string productsFilePath = "data\\products.bin";
+const string userSessionsFilePath = "data\\user_sessions.bin";
 ```
 
-Os arquivos `.bin` são criados automaticamente se não existirem. O índice parcial de cada tabela é salvo ao lado, com extensão `.idx`.
+Se quiser usar outra pasta, troque esses caminhos. A pasta `data` e os arquivos `.bin` são criados automaticamente se não existirem. O índice parcial de cada tabela é salvo ao lado, com extensão `.idx`.
 
 ### Dados iniciais prontos
 
-Se não quiser importar o CSV, baixe o [all_data.zip](https://drive.google.com/file/d/1s9bmy1WA5m5kd2fUQKH7moZmPPZ9-jOx/view). Ele traz um conjunto inicial de dados já gerado nos arquivos `products.bin` e `user_sessions.bin`. Extraia os dois na pasta configurada em `Program.cs` (por exemplo, `C:\caminho\`). Os índices `.idx` são gerados na primeira pesquisa por índice parcial.
+Se não quiser importar o CSV, baixe o [all_data.zip](https://drive.google.com/file/d/1s9bmy1WA5m5kd2fUQKH7moZmPPZ9-jOx/view). Ele traz um conjunto inicial de dados já gerado nos arquivos `products.bin` e `user_sessions.bin`. Extraia os dois na pasta configurada em `Program.cs` (por padrão, `data\` dentro da pasta de onde o programa é executado). Os índices `.idx` são gerados na primeira pesquisa por índice parcial.
 
 ## Compilar e rodar
 
@@ -54,6 +54,16 @@ O menu principal tem duas tabelas: **Produtos** e **Sessões dos usuários**. Ca
 | 6 - Remover registro | Marca o registro como removido (remoção lógica) |
 | 7 - Índices hash em memória (Trabalho II) | Cria e pesquisa índices hash sobre colunas que não são a chave |
 | 8 - Experimentos de desempenho dos índices (Trabalho II) | Roda as medições de tempo e gera um relatório em Markdown |
+
+O menu de **Produtos** tem ainda as opções do índice árvore B+:
+
+| Opção | O que faz |
+|---|---|
+| 9 - Criar índice em memória (árvore B+) | Cria (ou recria) a árvore B+ e mostra o tempo de criação, a ordem e a altura |
+| 10 - Pesquisa usando índice em memória (árvore B+) | Busca a posição na árvore e lê o registro no arquivo |
+| 11 - Comparar consultas (índice parcial x árvore B+) | Executa 4 ou 5 consultas pelos três métodos e mostra uma tabela com os tempos médios |
+
+As pesquisas, inclusões e remoções de produtos mostram o tempo que levaram. Na inclusão e na remoção, os índices em memória já criados (hash e árvore B+) são atualizados e o tempo de cada atualização é mostrado; para a árvore B+ também é mostrado o tempo de recriá-la do zero. Os resultados medidos estão em [trabalho_2_indice_btree.md](trabalho_2_indice_btree.md).
 
 Na importação:
 
@@ -94,10 +104,23 @@ O índice guarda a chave e a posição de **um a cada N registros** da área pri
 
 Como inserções não alteram a área principal, o índice só é reconstruído quando o tamanho dela muda (por exemplo, após uma nova importação).
 
+### Índice em memória: árvore B+ (produtos)
+
+Índice sobre a chave de ordenação (`product_id`), mantido só em memória:
+
+- **Nodos internos** guardam apenas chaves separadoras e ponteiros para os filhos.
+- **Folhas** guardam os pares (chave, posição do registro no `.bin`) e são encadeadas entre si.
+- **Ordem**: definida pelo tamanho do bloco/página (4096 bytes), para que um nodo caiba em um bloco. Com chave de 4 bytes e ponteiros/posições de 8 bytes: `n * 4 + (n + 1) * 8 <= 4096`, ou seja, **340 chaves por nodo** (mínimo de 170, exceto na raiz). A folha dá a mesma conta: 340 pares de 12 bytes mais o ponteiro para a próxima folha.
+- **Criação**: o arquivo de dados é percorrido na ordem da chave e cada (chave, posição) é inserido na árvore.
+- **Inclusão**: insere a chave na folha; se a folha passar de 340 chaves, ela é dividida e a primeira chave da metade direita sobe para o pai (divisões podem subir até a raiz).
+- **Remoção**: remove a chave da folha; se o nodo ficar abaixo do mínimo, pega uma chave emprestada de um irmão ou se funde com ele.
+
 ## Estrutura do projeto
 
 - `TableReaders/` — classe base `TableReader` com toda a lógica de leitura, gravação, busca e índice.
 - `Products/` e `UserSessions/` — modelo, serialização, menu e formulários de cada tabela.
+- `MemoryIndexes/` — árvore B+ (`BPlusTree`) e o índice em memória sobre uma tabela (`TreeIndex`).
+- `Timing/` — medição dos tempos de execução.
 - `Imports/` — leitura do CSV de eventos.
 - `Menus/`, `Forms/`, `TeableViewers/`, `Consoles/` — utilitários da interface de console.
 
