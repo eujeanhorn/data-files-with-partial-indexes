@@ -45,14 +45,16 @@ public sealed class TreeIndex<TRecord, TKey> where TRecord : class, ITableRecord
         => TryGetPosition(key, out var position) ? _tableReader.TryGetRecordAt(position) : null;
 
     // Atualiza a árvore após uma inclusão no arquivo de dados.
-    public void ApplyInsert(TKey key, InsertResult<TKey> insertResult)
+    public void ApplyInsert(TKey key, InsertResult insertResult)
     {
         if (Tree == null)
             return;
 
+        // Se a inserção moveu um registro (novo registro virou o primeiro da tabela), corrige a posição dele.
+        if (insertResult.Moved is { } moved && _tableReader.TryGetRecordAt(moved.NewPosition) is { } movedRecord)
+            Tree.Upsert(movedRecord.Key, moved.NewPosition);
+
         Tree.Upsert(key, insertResult.Position);
-        foreach (var (movedKey, newPosition) in insertResult.MovedRecords)
-            Tree.Upsert(movedKey, newPosition);
     }
 
     // Atualiza a árvore após uma remoção no arquivo de dados.
